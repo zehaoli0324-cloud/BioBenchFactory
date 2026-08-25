@@ -1,0 +1,28 @@
+{
+  "schema_version": "1.0.0",
+  "paper_id": "",
+  "status": "DRAFT_REVIEW_REQUIRED",
+  "sources": [],
+  "scientific_questions": {
+    "big_question": {"value": "", "status": "REVIEW_REQUIRED", "candidate_evidence": []},
+    "specific_hypotheses": [],
+    "hypothesis_candidates": [],
+    "operational_questions": [],
+    "operational_question_candidates": []
+  },
+  "experiments": [],
+  "analysis_pipelines": [],
+  "statistics_summary": {},
+  "data_assets": [],
+  "code_assets": [],
+  "data_provenance_search": {
+    "searched": false,
+    "status": "REVIEW_REQUIRED",
+    "availability_statement_evidence": [],
+    "no_public_data_found": false,
+    "search_notes": ""
+  },
+  "claims": [],
+  "experimental_chain": [],
+  "review_metadata": {"reviewed_by": "", "reviewed_at": "", "notes": ""}
+}

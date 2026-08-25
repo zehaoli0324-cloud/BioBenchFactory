@@ -1,0 +1,12 @@
+{
+  "papers": [
+    {
+      "paper_id": "P001",
+      "texts": ["paper_001.txt", "paper_001_supplement.txt"]
+    },
+    {
+      "paper_id": "P002",
+      "texts": ["paper_002.txt"]
+    }
+  ]
+}

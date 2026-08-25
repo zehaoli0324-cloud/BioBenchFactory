@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "research_map.schema.json",
+  "title": "Biological AI4S Paper Research Map",
+  "type": "object",
+  "required": [
+    "schema_version", "paper_id", "sources", "scientific_questions", "experiments",
+    "analysis_pipelines", "statistics_summary", "data_assets", "code_assets",
+    "data_provenance_search", "claims", "experimental_chain"
+  ],
+  "properties": {
+    "schema_version": {"type": "string", "minLength": 1},
+    "paper_id": {"type": "string", "minLength": 1},
+    "status": {"type": "string"},
+    "sources": {"type": "array", "minItems": 1},
+    "scientific_questions": {"type": "object"},
+    "experiments": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["experiment_id", "node_kind", "major_experiment", "review_status", "source_evidence"],
+        "properties": {
+          "experiment_id": {"type": "string", "pattern": "^EXP_[0-9]{3,}$"},
+          "node_kind": {"enum": ["EXPERIMENT_CANDIDATE", "EXPERIMENT"]},
+          "major_experiment": {"type": "boolean"},
+          "major_candidate": {"type": "boolean"},
+          "review_status": {"enum": ["AUTO_EXTRACTED", "SEMANTICALLY_ENRICHED", "AGENT_REVIEWED", "VERIFIED"]},
+          "source_evidence": {"type": "array", "minItems": 1},
+          "data_asset_refs": {"type": "array", "items": {"type": "string", "pattern": "^DATA_[0-9]{3,}$"}}
+        }
+      }
+    },
+    "analysis_pipelines": {"type": "array"},
+    "statistics_summary": {"type": "object"},
+    "data_assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["asset_id", "role"],
+        "properties": {
+          "asset_id": {"type": "string", "pattern": "^DATA_[0-9]{3,}$"},
+          "role": {"enum": ["UNRESOLVED", "PRIMARY_GENERATED", "PRIMARY_SOURCE_DATA", "EXTERNAL_COVARIATE", "REFERENCE_DATASET", "VALIDATION_DATA"]},
+          "experiment_refs": {"type": "array", "items": {"type": "string", "pattern": "^EXP_[0-9]{3,}$"}},
+          "contains_withheld_truth": {"type": "boolean"}
+        }
+      }
+    },
+    "code_assets": {"type": "array"},
+    "data_provenance_search": {"type": "object"},
+    "claims": {"type": "array"},
+    "experimental_chain": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["step_id", "experiment_ref", "status"],
+        "properties": {
+          "step_id": {"type": "string", "pattern": "^R[0-9]+$"},
+          "experiment_ref": {"type": "string", "pattern": "^EXP_[0-9]{3,}$"},
+          "status": {"enum": ["AUTO_EXTRACTED", "SEMANTICALLY_ENRICHED", "AGENT_REVIEWED", "VERIFIED"]}
+        }
+      }
+    }
+  }
+}
