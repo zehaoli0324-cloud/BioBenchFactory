@@ -1,161 +1,368 @@
 # BioBench Factory
 
-**An executable pipeline for turning real scientific papers and data workflows into auditable AI-for-Science benchmark candidates.**
+### 把真实科研材料编译成可验证、可审计、能够暴露科学推理缺陷的 Agent Benchmark
 
-> **Core idea:** a paper is not a question bank. It is a completed scientific discovery trajectory that can be replayed under controlled information constraints.
+> **这个项目不负责“批量生成看起来很难的问题”，而是判断：一篇论文中的哪些科学决策值得考、能否被独立验证，以及一个 Agent 的成功究竟来自科学推理，还是来自答案泄漏、数据捷径或评分器偏差。**
+
+这里的 Agent 指能够读取材料、处理数据、调用工具并连续作出科学决策的**智能体**；Benchmark 指用于稳定测量这些能力的**基准评测系统**；AI4S 指 **AI for Science（人工智能辅助科学研究）**。
+
+BioBench Factory 是一套面向生命科学及其他科学领域的 Benchmark 生产与审计框架。它把论文、补充材料、原始数据和代码整理为结构化研究地图，从中寻找适合“科学重演”的决策点，再将候选任务送入真值、可观察性、泄漏、简单基线、评分器和冻结流程。
+
+项目最核心的判断是：**论文不是现成题库，而是一条已经完成的科学发现轨迹。**真正值得评测的，不是 Agent 能否复述论文结论，而是当后续结果被隐藏时，它能否根据当时可见的证据提出合理假设、识别证据不足、选择下一步实验，并在新结果出现后更新判断。
+
+---
+
+## 当前状态一览
+
+| 维度 | 当前实现 | 应该怎样理解 |
+|---|---:|---|
+| 核心脚本 | **16 个** | 覆盖研究地图、机会扫描、候选物化、难度画像、评审和审计 |
+| 回归测试 | **56 项通过** | 证明当前代码契约和关键不变量可以重复检查 |
+| 不对称扫描器 | **16 类全部注册** | 系统会完整检查剂量、时间、上下文、救援实验、独立验证等结构 |
+| 实验扩展原型 | **12 类 archetype（任务原型）** | 将同一实验结构转成不同科学决策候选 |
+| 生产框架 | **Stage 0 + Stage 1 的 20 步流程 + Stage 2 评测设计** | 覆盖从机会发现到冻结评测的完整方法论 |
+| 实战材料 | **已在真实生物学论文上运行 Research Map、扫描、物化和 Judge 链路** | 用于验证工厂流程，不等于这些候选已经成为正式 Benchmark |
+| 当前成熟度 | **Stage 0 authoring/auditing system** | 已能生产和筛选候选；尚未完成大规模 Stage 1 实证验证与正式排名 |
+
+**当前仓库最可靠的成果是“候选任务生产与审计能力”，不是已经发布的大规模科学 Agent 排行榜。**候选被标记为 `READY`、`NEEDS_RELATION_BINDING`、`NEEDS_DATA_BINDING`、`SALVAGE` 或 `REJECT`，正是为了避免把“已经生成”误写成“已经验证”。
+
+---
+
+## 为什么需要一个 Benchmark Factory
+
+从论文中出题看起来很直接：隐藏 Figure 3，让模型预测 Figure 3；删掉结果段，让模型补回作者结论；给出表达矩阵，让模型重新跑一次差异分析。
+
+但这类任务经常只是在测：
+
+- 模型是否见过论文；
+- 是否能从题目措辞猜到答案；
+- 是否会调用一个标准分析包；
+- 是否能复现作者的固定流程；
+- 是否善于利用文件名、样本数量或数据幅度等捷径。
+
+这些能力有时有用，却不等于科学判断。一个真正有价值的科学任务需要同时回答四个问题：
+
+1. **科学上值得考吗？**它对应真实研究决策，而不是人为谜题。
+2. **Agent 看得到必要信号吗？**如果可见输入中不存在信息，再聪明的模型也只能猜。
+3. **正确性能够独立验证吗？**标准答案不能只是作者原句或出题算法自己的输出。
+4. **简单方法会不会轻易做掉？**如果均值、相关性或二十行标准代码就能满分，任务并没有测到宣称的复杂能力。
+
+BioBench Factory 的价值，就是把这四个问题从作者经验变成一条可以重复执行、记录失败并持续扩展的生产流程。
+
+---
+
+## 一个直观例子：从论文结论回到科学决策
+
+假设一篇论文研究基因扰动对细胞状态的影响。作者已经完成了多种扰动、多个细胞类型、不同时间点和独立验证实验。
+
+普通问答任务可能会问：“基因 X 影响了哪条通路？”答案可以直接从摘要找到。
+
+BioBench Factory 会先把研究轨迹还原：
 
 ```text
-Paper + Supplement + Data / Code
-        ↓
-Paper Research Map
-        ↓
-Research Track + Data-Science Track
-        ↓
-Raw task hypotheses
-        ↓
-Seed → Candidate Materialization
-        ↓
-Truth / Observability / Difficulty Audit
-        ↓
-Stage-1 empirical validation
-        ↓
-Freeze
-        ↓
-Frontier evaluation
+观察到异常表型
+  → 提出多个可能机制
+  → 执行扰动实验
+  → 用救援或正交实验排除解释
+  → 在另一细胞类型或独立批次验证
+  → 调整结论范围
 ```
 
-BioBench Factory replaces hand-authoring with a repeatable factory: what was extracted, what was searched, what could be compiled into a task, why other opportunities were blocked, what truth supports each candidate, and which conclusions remain provisional — all auditable.
+然后选择一个 replay point（科学重演切点）：只展示切点之前真实可获得的材料，隐藏后续实验或数据，要求 Agent 决定下一步应该验证什么、哪种机制仍然成立，或当前是否根本无法区分。
+
+这样，任务测量的是**在受控信息条件下推进研究**，而不是记住论文终点。
 
 ---
 
-## Why this project exists
+## 完整框架：三个阶段、两个闭环
 
-One practical question motivated it: **which parts of a successful scientific benchmark design are reusable beyond a single task, and how can those principles be turned into a batch authoring pipeline?**
+```mermaid
+flowchart TD
+    A[论文、补充材料、数据与代码] --> B[Stage 0 发现候选机会]
+    B --> C[Stage 1 验证任务、真值与评分器]
+    C --> D[双重冻结]
+    D --> E[Stage 2 运行前沿 Agent]
+    E --> F[错误归因与能力声明]
+```
 
-The pipeline enforces a set of transferable constraints:
+系统中有两个相互连接、但必须被 Freeze（冻结）隔开的闭环：
 
-1. **Observability before difficulty** — do not define a hard task until the allowed evidence plausibly contains signal for the requested decision.
-2. **Independent, non-circular truth** — the heuristic used to solve a task cannot also be the evidence that defines its correctness.
-3. **Oracle–naive separation** — there should be an honest expert solution route while simple shortcuts remain insufficient.
-4. **Behavioral verification** — scientific tasks may require calibration, abstention, robustness, selective validity, or external validity in addition to raw accuracy.
-5. **Outcome-blind construction** — masking, splitting, quotas, and assignment must not depend on the hidden outcome.
-6. **Freeze before frontier evaluation** — frontier failures diagnose a frozen task; they should not be used to silently retune the same benchmark version.
+- **构造闭环：**发现候选、验证真值、攻击评分器、修改任务；
+- **评测闭环：**在冻结任务上运行 Agent、分析失败和形成能力结论。
 
----
-
-## The pipeline
-
-### Stage 0 — Opportunity mining (this package's first step)
-
-The system separates four problems that are easy to conflate:
-
-1. **Did we understand the research?** A Paper Research Map reconstructs questions, hypotheses, claims, experiments, measurements, raw data, analyses, context axes (dose, time, cell type, donor, platform), validation evidence, and relations between experiments and claims.
-
-2. **Did we search enough of the paper?** Two parallel mining tracks generate raw task hypotheses — not finished benchmarks:
-   - **AI for Research:** mechanism, falsification, identifiability, uncertainty, experimental design, generalization, claim boundaries.
-   - **AI for Data Analysis:** reconstruction, representation, QC, statistics, model adequacy, missing data, robustness, reproduction, multi-stage workflows.
-
-3. **Can a hypothesis be compiled into a real task?** A candidate must bind:
-
-   ```text
-   replay point
-   + visible evidence
-   + scientific decision
-   + withheld target
-   + independent truth
-   + honest oracle route
-   ```
-
-   A raw seed that lacks one of these receives an explicit readiness state (e.g. `NEEDS_RELATION_BINDING`, `NEEDS_DATA_BINDING`) rather than being silently rejected.
-
-4. **Is the resulting task scientifically difficult for a real reason?** Scientificity and difficulty are audited separately, with task-specific difficulty profiles so a mechanism task is not judged by the same capability mix as an identifiability or data-analysis task.
-
-> **A score cannot outrun its evidence.**
-
-### Stage 1 — Validation & production (20 steps)
-
-Material qualification → task contract → unit & target → observability gate → early naive probe → truth stack → instance compiler → confound + leakage → metric contract → metric attack → oracle family → formal naive census → threshold preregistration → invariants → portfolio audit → double freeze.
-
-### Stage 2 — Evaluation
-
-Official frontier run → diagnosis → claims → catalog + release.
+冻结之前可以根据测试修正设计；冻结之后，正式 Agent 失败只能被记录和解释，不能再静默修改同一版本的题目或阈值。否则 Benchmark 会逐渐适配某个模型，而失去独立测量能力。
 
 ---
 
-## Key contracts
+## Stage 0：先找到值得验证的科学机会
 
-- **Three constitutions:** (1) no hidden outcome in construction; (2) no self-referential validity; (3) no post-frontier redesign within a version.
-- **Scientific invariants:** no weak `EXPERIMENT_INTERPRETATION` fallback when real truth is missing; no cross-experiment asset stealing; derived splits are outcome-blind; `AUTO_INFERRED` relation ≠ reviewed relation; `READY_FOR_GATE` ≠ `GATE_PASS`; every generated seed has an explicit disposition; no post-frontier redesign within a frozen version.
-- **Candidate self-attacks:** cookbook reduction, domain-strip, lookup, volume, hidden-information, naive-baseline, and scientific-consequence attacks are applied to high-scoring candidates rather than trusting them automatically.
-- **Five authoring primitives** (composable): Hide, Corrupt, Shift, Rank, Abstain.
-- **Five truth types:** exact, numeric, ranking, set, and withheld empirical (most recommended).
-- **Relation precision audit:** experiment relations are `AUTO_INFERRED` until semantically reviewed (`AGENT_REVIEWED`/`VERIFIED`); strong materializers only consume reviewed relations.
+Stage 0 不直接生产“正式题目”，而是生成带完整证据关系的 Candidate Card（候选任务卡）。
+
+### 1. Paper Research Map：先读懂研究，而不是先匹配关键词
+
+系统将论文整理为 Paper Research Map（论文研究地图），记录：
+
+- 研究问题和前置不确定性；
+- 科学假设与竞争解释；
+- 每个实验的干预、对照、测量和结果；
+- 实验之间的先后与依赖；
+- 哪个结果支持或反驳了哪条主张；
+- 原始数据、补充材料和代码位于哪里；
+- 作者结论没有证明什么。
+
+Research Map 必须通过严格完整性检查，才能进入后续扫描。自动程序可以发现候选证据，却不会假装仅靠正则表达式理解“为什么做这个实验”。涉及实验目的、证据边界和关系方向的字段会保留 `REVIEW_REQUIRED`，等待 Agent 或研究者核实。
+
+这形成了一条清楚的责任边界：**代码负责尽量不漏，Agent 负责理解语义，验证器负责阻止未经复核的语义进入下游。**
+
+### 2. 双轨机会挖掘：科研问题与数据问题同时进入视野
+
+系统从两个互补角度寻找任务：
+
+- **Research Track（研究轨道）：**机制判断、因果辨别、证据整合、可证伪性、实验设计、外部验证和结论边界；
+- **Data-Science Track（数据科学轨道）：**数据重建、质量控制、统计设计、模型选择、缺失数据、稳健性、批次效应和结果复现。
+
+这样可以避免两个极端：只谈宏大科学问题却没有可运行数据，或只做数据处理却失去真正的科学决策。
+
+### 3. 不对称扫描：寻找“可隐藏、可判断、可验证”的结构
+
+16 类扫描器会检查剂量序列、时间序列、多细胞系、敲除与救援、正负对照、扰动面板、重复批次、竞争模型、正交检测、失败实验、参数扫描和独立验证等结构。
+
+这些结构之所以重要，是因为它们天然包含信息不对称。例如只展示低剂量，隐藏高剂量；展示两个细胞环境，隐藏第三个；展示敲除表型，隐藏救援实验。后续真实结果可以独立检验 Agent 的判断。
+
+扫描命中只代表“这里可能有题”，不代表任务已经成立。每个命中还可以组合 Hide（隐藏）、Corrupt（扰乱）、Shift（分布变化）、Rank（排序）和 Abstain（证据不足时拒答）等变换，形成不同候选。
+
+### 4. Candidate Card：每个候选都要回答完整的问题
+
+一张可进入下一阶段的候选任务卡至少需要说明：
+
+- 科学重演切点在哪里；
+- Agent 能看到哪些证据；
+- 当前尚未解决的科学问题是什么；
+- Agent 需要作出什么决策；
+- 哪个未来实验或数据被隐藏；
+- 真值来自哪里，是否与解题方法独立；
+- 哪些简单基线可能投机成功；
+- 可能存在什么数据泄漏和混杂；
+- 下一阶段应怎样验证可观察性与评分器。
+
+缺少关系绑定或数据绑定时，系统不会自动补一段听起来合理的文字，而是保留明确状态，等待补充或淘汰。
 
 ---
 
-## Quick start
+## Stage 1：验证“这真的是一道有效的题”
+
+Stage 1 是一条 20 步生产流程。为了降低阅读负担，可以将它理解为五组问题。
+
+### 第一组：材料、任务和可观察性
+
+先确认材料合法、科学目标明确、独立科学单元定义正确，并检查可见输入中是否真的包含完成目标所需的信息。
+
+如果一个目标在可见输入上接近随机，项目会取消这个硬评分项，而不是通过复杂提示词逼模型猜答案。**No observability, no blocker：不可观察，就不能成为阻断模型通过的评分项。**
+
+### 第二组：建立独立真值
+
+Truth Stack（真值栈）把正确性分成三层：
+
+- Reference Truth：任务定义和原始数据直接支持的参照真值；
+- Robustness Truth：在合理分析假设变化时，结论是否仍然稳定；
+- External Truth：结果能否与独立实验、后续观察或外部数据对齐。
+
+这样可以避免“同一个启发式既生成答案，又证明自己正确”的循环验证。
+
+### 第三组：编译实例并攻击泄漏与混杂
+
+系统需要重新生成无泄漏的可见输入、隐藏目标和元数据，并检查：
+
+- 文件名、标签、样本顺序或文字是否泄漏答案；
+- 训练和留出样本是否来自同一实验家族；
+- 批次、供体、实验平台、缺失模式或幅度是否成为捷径；
+- 多个看似独立的任务是否只是同一模板的轻微改写。
+
+### 第四组：验证指标语义与 Oracle–Naive Sandwich
+
+Oracle 指一组方法学合理、应该能够完成任务的参考方法；Naive baseline 指均值、相关性、最近邻、标准差异分析等简单或投机基线。
+
+一个有效评分器应该满足：
+
+```text
+多种合理 Oracle 能通过
+        ↓
+存在稳定的可分离区间
+        ↓
+承担明确攻击责任的 Naive 方法不能通过
+```
+
+如果合理方法也失败，评分器可能过窄；如果简单捷径也通过，任务可能太容易或存在泄漏。项目不会仅靠调整阈值制造一个看起来漂亮的分界。
+
+指标本身还要接受反例测试。例如，预测概率 0.01 通常表示“高置信度的负预测”，不等于模型拒答。若把它误写成低置信度，后续所有校准与选择性预测结论都会失真。因此仓库为指标语义设置了独立测试。
+
+### 第五组：组合审计与双重冻结
+
+单题通过并不代表整个 Benchmark 合理。系统还需要检查任务家族失衡、近重复、论文来源过度集中和难度分布。随后同时冻结：
+
+- 任务成员、可见输入和隐藏真值；
+- 指令、指标实现、阈值和运行配置。
+
+只有冻结版本才可以进入正式前沿评测。
+
+---
+
+## Stage 2：评测 Agent，并把失败定位到具体能力
+
+正式评测保存 Agent 的输入、工具调用、数据处理过程、输出、成本和运行状态。最终不仅报告总分，还要回答：
+
+- 是没有发现可用证据，还是发现后没有正确使用？
+- 是数据处理失败，还是机制推理越界？
+- 是无法区分多个解释，还是没有意识到应该拒答？
+- 是单步判断错误，还是长流程中早期错误影响了后续决策？
+- 是任务本身无效，还是模型确实暴露了稳定缺陷？
+
+公开能力声明还要经过 Claim Audit（声明审计）：**只有真正被指标覆盖、通过语义验证且在冻结任务上测量的能力，才能进入项目结论。**其余观察只能写成诊断或未来工作。
+
+---
+
+## 项目是怎样迭代到当前结构的
+
+| 早期做法 | 暴露的问题 | 当前设计 |
+|---|---|---|
+| 从论文全文中直接用关键词找题 | 容易命中术语，却读不懂实验关系 | 先构建 Research Map 和 Evidence Graph，再扫描结构 |
+| 一个扫描器命中对应一道题 | 会遗漏同一结构可产生的多种科学决策 | 16 类全量扫描 + 12 类实验扩展 + 变换穷尽 |
+| 只追求候选数量 | 容易批量放大低质量题目 | 检查 transformation coverage，并保留拒绝账本 |
+| 二元接受或拒绝 | 很多候选只是缺数据或关系核验 | 增加 `NEEDS_*`、`SALVAGE` 和显式 disposition |
+| 固定难度总分 | 机制、预测、稳健性任务的能力结构不同 | 使用任务专属难度画像，科学性与难度分开 |
+| 论文结论作为唯一真值 | 容易测成记忆或作者流程复现 | Reference、Robustness、External 三层真值 |
+| 看到前沿模型失败后继续改同一版本 | 会让测试集逐步适配被测模型 | 设计阶段与正式评测之间设置双重冻结 |
+
+这套迭代体现了工厂的真正目标：**规模化的不是“生成文字”，而是规模化地发现、验证和淘汰科学评测机会。**
+
+---
+
+## 四个典型 Bad Case
+
+### Bad Case 1：隐藏作者分析，却把原始留出数据全部交给 Agent
+
+任务表面上隐藏了作者结论，但 Agent 仍然能访问所有原始数据，只需重新运行标准差异分析就能恢复答案。这样测到的是 reproduction（复现），不是对未知科学结果的判断。
+
+修复方式是将 held-out context（留出环境）的原始观察整体隐藏，只保留训练环境中的真实可见数据，并让未来实验或独立批次成为验证事件。
+
+### Bad Case 2：自动推断的实验关系被当成已经确认
+
+扫描器根据文本或结构推断“救援实验验证了机制”，但论文实际只报告相关性。若自动关系直接进入候选卡，系统会批量生成伪因果任务。
+
+因此，`AUTO_INFERRED` 关系不能等同于 reviewed relation（已复核关系）。相关候选必须停在 `NEEDS_RELATION_BINDING`，直到研究者或 Agent 对照原文确认关系方向和证据范围。
+
+### Bad Case 3：数据文件存在，但没有绑定到具体实验
+
+早期实例中，数据资产列出了 Gene Expression Omnibus（GEO，基因表达综合数据库）编号，却没有说明哪些样本对应哪个实验。物化器无法确定候选可以使用哪份数据，大量任务停在 `NEEDS_DATA_BINDING`。
+
+项目随后将 GSE190214、GSE249416 等数据集显式绑定到 Experiment Card（实验卡），使缺少数据绑定的候选从 **95 个下降到 63 个**。剩余状态继续保留，而不是用其他实验的数据“借资产”填空。
+
+### Bad Case 4：看起来很强的题，在证据化评分后下降 10–20 分
+
+在 Cell 2024 的体内 Perturb-seq（单细胞扰动测序）案例中，一些候选凭直觉看起来很有研究价值；当系统逐项核查真值是否可获得、科学单元是否独立、工程成本是否合理后，分数普遍下降 10–20 分。
+
+这不是流程失败，而是工厂发挥作用：它阻止“题目听起来很聪明”替代“任务真的可验证”。最强候选仍停在 STRONG，而没有进入 PRIME，主要原因是独立真值仍需从 GSE249416 按重复批次重算。
+
+---
+
+## 这套工厂如何体现 Agent 驾驭与 Benchmark 能力
+
+1. **将开放科研过程结构化。**把论文叙事拆成问题、假设、实验、数据、关系、反证与时间顺序，使 Agent 能在明确状态上继续工作。
+2. **让 Agent 与确定性程序各自承担适合的任务。**程序负责枚举、校验、哈希、覆盖和回归；Agent 负责实验语义、证据边界和候选科学价值，避免让任何一方假装包办全部问题。
+3. **管理长流程而不是单次生成。**候选从发现、补充关系、绑定数据、建立真值、攻击泄漏到冻结都有明确状态，失败可以回到对应阶段修复。
+4. **建设可迁移的评测平台。**新领域需要替换研究对象、数据适配器和专业规则，但 Research Map、候选卡、可观察性、真值栈、Oracle–Naive 校准、冻结与声明审计可以直接复用。
+5. **把负结果作为资产。**拒绝候选、失败门、误报和指标反例被保留下来，用于改进扫描器和训练后续 Agent，而不是只展示成功案例。
+
+因此，这个项目不仅能生产生命科学任务，也可以迁移到材料、化学、地球科学和需要多步数据决策的其他 AI4S 场景。
+
+---
+
+## 仓库结构
+
+| 路径 | 内容 |
+|---|---|
+| `skill/SKILL.md` | 完整执行协议、硬门、任务卡和阶段纪律 |
+| `skill/benchmark_factory/` | 可运行的候选生产与审计核心 |
+| `skill/benchmark_factory/scripts/` | Research Map、扫描、扩展、物化、Judge 和审计脚本 |
+| `skill/benchmark_factory/docs/` | 各模块的设计契约与实现说明 |
+| `skill/benchmark_factory/tests/` | 关键不变量与回归测试 |
+| `skill/docs/01-architecture.md` | 双闭环和八层架构 |
+| `skill/docs/05-opportunity-mining.md` | Stage 0 候选机会挖掘方法 |
+| `skill/docs/06-pipeline-v2.md` | Stage 1 的 20 步验证与生产流程 |
+| `skill/docs/08-paper-research-map-design.md` | 论文研究地图的结构与质量门 |
+| `skill/references/` | 真实案例、任务普查和评分依据 |
+
+推荐阅读顺序：
+
+1. 本 README；
+2. [`skill/docs/01-architecture.md`](skill/docs/01-architecture.md)；
+3. [`skill/docs/05-opportunity-mining.md`](skill/docs/05-opportunity-mining.md)；
+4. [`skill/docs/08-paper-research-map-design.md`](skill/docs/08-paper-research-map-design.md)；
+5. [`skill/docs/06-pipeline-v2.md`](skill/docs/06-pipeline-v2.md)；
+6. [`skill/references/stage0-case-cell2024.md`](skill/references/stage0-case-cell2024.md)。
+
+---
+
+## 快速运行
 
 ```bash
-# 1. Build a draft Research Map
+# 1. 构建 Research Map 草稿
 python3 skill/benchmark_factory/scripts/research_map.py extract \
   --text paper.txt supplement.txt \
   --paper-id paper_001 \
   --out run/rm
 
-# 2. Resolve semantic-review fields against source evidence
-
-# 3. Strict validation (a failed strict map blocks downstream mining by design)
+# 2. 完成人工/Agent 语义复核后执行严格验证
 python3 skill/benchmark_factory/scripts/research_map.py validate \
   --map run/rm/research_map.json \
   --strict
 
-# 4. Run the Stage-0 dual-track pipeline
+# 3. 运行 Stage 0 双轨机会挖掘
 python3 skill/benchmark_factory/scripts/stage0.py mine \
   --map run/rm/research_map.json \
   --text paper.txt supplement.txt \
   --out run/stage0
 ```
 
----
-
-## Current implementation
-
-- Executable core: `skill/benchmark_factory/` — **16 scripts** covering research-map extraction and strict validation, provenance/typed-quantity parsing, global opportunity mining, experiment-conditioned expansion, Evidence Relation Graph construction with review states, research candidate materialization, data-science mining and materialization, opportunity accounting/readiness audits, task-specific difficulty profiles, scientific benchmark judging with score self-audit, calibration utilities, and batch Stage-0 orchestration.
-- Regression suite: **56 tests passed**.
-- End-to-end validated on three real biological papers (research map → scan → materialization → judge).
-- The factory is a **Stage-0 authoring and auditing system**: it produces candidates with explicit readiness states, not validated benchmarks. Materialized candidates become validated benchmarks only after truth verification, empirical observability, naive baselines, leakage/confound attacks, oracle execution, verifier validation, freeze, and frontier evaluation.
+具体参数和输出以 [`skill/benchmark_factory/docs/PIPELINE_USAGE.md`](skill/benchmark_factory/docs/PIPELINE_USAGE.md) 为准。
 
 ---
 
-## Repository map
+## 当前边界与下一步
 
-```text
-BioBenchFactory/
-├── README.md                    # this file (English)
-├── README.zh.md                 # Chinese overview
-└── skill/
-    ├── SKILL.md                 # authoring contracts & workflow (entry point)
-    ├── benchmark_factory/       # executable source of truth
-    │   ├── scripts/             # 16 scripts
-    │   ├── schemas/
-    │   ├── metrics/
-    │   ├── metric_tests/
-    │   ├── tests/               # 56 passed
-    │   └── docs/                # module-level design READMEs
-    ├── docs/                    # architecture, constitution, roadmap, Stage 0, pipeline, Research Map design
-    └── references/              # rubric, SAFT failure modes, case studies, benchmark census
-```
+当前代码和测试证明了候选生产流程能够运行，并能对关系缺失、数据缺失、泄漏风险、真值循环和指标语义进行显式检查。但项目仍需继续完成：
+
+- 扩展到更多学科与更多完整论文包；
+- 为入选候选建立真实、可复算的 Stage 1 真值；
+- 系统运行朴素基线、多个独立 Oracle 和混杂攻击；
+- 完成任务组合审计和双重冻结；
+- 在冻结版本上运行多个前沿 Agent；
+- 建立专家复核、外部有效性和长期污染监测；
+- 根据真实失败形成可复用训练数据与回归集。
+
+因此，当前可以准确表达为：**BioBench Factory 已经是一套可运行的 Stage 0 候选编写与审计系统，并提供了通向正式 Benchmark 的完整验证框架；它还不是一个已经完成大规模实证验证的正式排行榜。**
 
 ---
 
-## Positioning
+## 术语表
 
-BioBench Factory is best understood as:
+| 术语 | 含义 |
+|---|---|
+| AI4S | AI for Science，人工智能辅助科学研究 |
+| Research Map | 将论文的问题、假设、实验、数据、关系和时间顺序结构化的研究地图 |
+| Evidence Graph | 记录实验、结果、主张、支持与反驳关系的证据图 |
+| Replay point | 暂停已完成研究轨迹、开始让 Agent 独立决策的科学重演切点 |
+| Candidate Card | 记录可见证据、隐藏目标、真值、风险和验证计划的候选任务卡 |
+| Oracle | 方法学合理、应当能够完成任务的一组参考方法 |
+| Naive baseline | 用于主动寻找捷径的简单基线方法 |
+| Verifier | 根据冻结规则检查结果是否满足目标行为的验证器 |
+| Freeze | 固定任务、真值、指标与阈值，防止根据正式模型结果反向改题 |
+| Held-out | 构建阶段不可见、用于独立验证的数据或实验环境 |
 
-> **an executable pipeline for scientific benchmark opportunity mining, candidate compilation, and authoring audit**
+---
 
-rather than a finished autonomous task generator.
+## Core principle
 
-The broader research question is:
+> **A benchmark factory should scale scientific accountability, not merely the number of generated questions.**
 
-> **Can scientific benchmark authoring itself become a reproducible workflow whose search coverage, scientific assumptions, truth provenance, failure modes, and decisions are auditable?**
+也就是说，真正需要规模化的是：**发现值得评测的问题、验证正确性、识别捷径、淘汰伪任务，并诚实说明剩余边界。**
