@@ -26,6 +26,8 @@ BioBench Factory 是一套面向生命科学及其他科学领域的 Benchmark �
 
 **当前仓库最可靠的成果是“候选任务生产与审计能力”，不是已经发布的大规模科学 Agent 排行榜。**候选被标记为 `READY`、`NEEDS_RELATION_BINDING`、`NEEDS_DATA_BINDING`、`SALVAGE` 或 `REJECT`，正是为了避免把“已经生成”误写成“已经验证”。
 
+外部来源池快照：已将 Terminal-Bench-Science 在固定提交下带 `proposal-approved ✅` 的 **517 条提案**全部登记，无论实现 PR 是否合并。清单区分 70 条已合并、213 条开放 PR、68 条关闭未合并及 166 条未找到精确链接 PR；提案批准不等于实现和科学验收通过。见 [可读清单](references/tb-science-approved-proposals.md) 与 [机器可读清单](references/tb-science-approved-proposals.json)。
+
 ---
 
 ## 为什么需要一个 Benchmark Factory
